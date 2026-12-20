@@ -37,11 +37,9 @@ fn prune_removes_only_expired_entries_from_either_storage_tier() {
     let no_expiry = context_rule(&e, 3, None);
 
     e.as_contract(&contract, || {
-        let expired_key =
-            SessionStorageKey::AccountContext(smart_account.clone(), expired.id);
+        let expired_key = SessionStorageKey::AccountContext(smart_account.clone(), expired.id);
         let active_key = SessionStorageKey::AccountContext(smart_account.clone(), active.id);
-        let no_expiry_key =
-            SessionStorageKey::AccountContext(smart_account.clone(), no_expiry.id);
+        let no_expiry_key = SessionStorageKey::AccountContext(smart_account.clone(), no_expiry.id);
         let data = SessionData { allowed_fns: vec![&e, soroban_sdk::symbol_short!("set")] };
 
         e.storage().persistent().set(&expired_key, &data);

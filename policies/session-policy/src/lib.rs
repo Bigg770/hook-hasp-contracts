@@ -4,6 +4,7 @@ mod allowlist;
 mod pruning;
 
 pub use allowlist::{
+    emit_session_enforced, emit_session_installed, emit_session_revoked, emit_session_uninstalled,
     SessionAccountParams, SessionData, SessionError, SessionRevoked, SessionStorageKey,
     MAX_SESSION_DURATION, REVOCATION_BITS_PER_WORD,
 };
@@ -61,18 +62,19 @@ impl Policy for SessionPolicy {
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    /// * `install_params` - Installation parameters containing the allowed function names.
+    /// * `install_params` - Installation parameters containing the allowed
+    ///   function names.
     /// * `context_rule` - The context rule for this policy.
     /// * `smart_account` - The address of the smart account.
     ///
     /// # Errors
     ///
-    /// * [`SessionError::OnlyCallContractAllowed`] - When the context rule type is
-    ///   not `CallContract`.
+    /// * [`SessionError::OnlyCallContractAllowed`] - When the context rule type
+    ///   is not `CallContract`.
     /// * [`SessionError::InvalidAllowedFns`] - When `allowed_fns` is empty or
     ///   exceeds `MAX_ALLOWED_FNS`.
-    /// * [`SessionError::AlreadyInstalled`] - When the policy was already installed
-    ///   for this smart account and context rule.
+    /// * [`SessionError::AlreadyInstalled`] - When the policy was already
+    ///   installed for this smart account and context rule.
     ///
     /// # Events
     ///
@@ -158,8 +160,8 @@ impl SessionPolicy {
     ///
     /// # Errors
     ///
-    /// * [`SessionError::SmartAccountNotInstalled`] - When the smart account does
-    ///   not have a session policy installed.
+    /// * [`SessionError::SmartAccountNotInstalled`] - When the smart account
+    ///   does not have a session policy installed.
     pub fn get_allowed_fns(e: &Env, context_rule_id: u32, smart_account: Address) -> Vec<Symbol> {
         allowlist::get_allowed_fns(e, context_rule_id, &smart_account)
     }

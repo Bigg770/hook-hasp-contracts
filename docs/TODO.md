@@ -19,11 +19,13 @@ Tracking known gaps and follow-ups.
 
 ## Code conventions (flagged, not yet applied)
 
-- [ ] **Retrofit `session-policy` and `factory-contract` to use `emit_*`
+- [x] **Retrofit `session-policy` and `factory-contract` to use `emit_*`
       event helpers** instead of inline `.publish(e)` calls, to match the
       target convention documented in `.claude/commands/code-quality.md`
-      (marked "target, not yet universal" there). Low urgency — purely a
-      style/consistency cleanup, not a bug.
+      (marked "target, not yet universal" there). Done via the `emit_*`
+      helper retrofit closing #216; `docs/EVENT_INDEXING_SCHEMA.json` now also
+      records the previously undocumented `session_revoked` event, and tests
+      assert topic symbols and payload fields against it.
 - [ ] **No test coverage tooling** (OZ uses `cargo llvm-cov --fail-under-lines
       90`; we have nothing equivalent). `code-quality.md` explicitly notes
       this rather than inventing a threshold that isn't enforced. Decide

@@ -95,6 +95,21 @@
               { "name": "context_rule_id", "type": "u32" }
             ]
           }
+        },
+        {
+          "name": "session_revoked",
+          "rustStruct": "SessionRevoked",
+          "description": "Emitted when the account owner revokes a session before its natural expiry.",
+          "topics": [
+            { "index": 0, "name": "event_name", "type": "Symbol", "value": "session_revoked" },
+            { "index": 1, "name": "smart_account", "type": "Address", "indexed": true }
+          ],
+          "data": {
+            "type": "Map",
+            "fields": [
+              { "name": "session_id", "type": "u32" }
+            ]
+          }
         }
       ]
     },

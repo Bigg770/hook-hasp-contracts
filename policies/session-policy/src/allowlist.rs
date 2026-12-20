@@ -139,7 +139,8 @@ pub const REVOCATION_BITS_PER_WORD: u32 = u64::BITS;
 
 // ################## HELPER ##################
 
-fn emit_session_enforced(
+/// Emits the [`SessionEnforced`] event.
+pub fn emit_session_enforced(
     e: &Env,
     smart_account: &Address,
     context_rule_id: u32,
@@ -153,7 +154,8 @@ fn emit_session_enforced(
     .publish(e);
 }
 
-fn emit_session_created(
+/// Emits the [`SessionInstalled`] event.
+pub fn emit_session_installed(
     e: &Env,
     smart_account: &Address,
     context_rule_id: u32,
@@ -167,8 +169,14 @@ fn emit_session_created(
     .publish(e);
 }
 
-fn emit_session_revoked(e: &Env, smart_account: &Address, context_rule_id: u32) {
+/// Emits the [`SessionUninstalled`] event.
+pub fn emit_session_uninstalled(e: &Env, smart_account: &Address, context_rule_id: u32) {
     SessionUninstalled { smart_account: smart_account.clone(), context_rule_id }.publish(e);
+}
+
+/// Emits the [`SessionRevoked`] event.
+pub fn emit_session_revoked(e: &Env, smart_account: &Address, session_id: u32) {
+    SessionRevoked { smart_account: smart_account.clone(), session_id }.publish(e);
 }
 
 // ################## QUERY STATE ##################
@@ -361,7 +369,7 @@ pub fn create_session(
     e.storage().persistent().set(&key, &data);
     e.storage().persistent().extend_ttl(&key, SESSION_TTL_THRESHOLD, SESSION_EXTEND_AMOUNT);
 
-    emit_session_created(e, smart_account, context_rule.id, &params.allowed_fns);
+    emit_session_installed(e, smart_account, context_rule.id, &params.allowed_fns);
 }
 
 /// Reclaims all persistent and temporary storage associated with the session
@@ -428,8 +436,7 @@ pub fn uninstall(e: &Env, context_rule: &ContextRule, smart_account: &Address) {
 
     let key = SessionStorageKey::AccountContext(smart_account.clone(), context_rule.id);
     let has_entry = e.storage().persistent().has(&key) || e.storage().temporary().has(&key);
-    let is_expired_rule =
-        matches!(context_rule.valid_until, Some(valid_until) if e.ledger().sequence() > valid_until);
+    let is_expired_rule = matches!(context_rule.valid_until, Some(valid_until) if e.ledger().sequence() > valid_until);
 
     // Do not brick `remove_policy` / `remove_context_rule` when an expired
     // session's storage entry has already been pruned or expired.
@@ -440,7 +447,7 @@ pub fn uninstall(e: &Env, context_rule: &ContextRule, smart_account: &Address) {
     e.storage().persistent().remove(&key);
     e.storage().temporary().remove(&key);
 
-    emit_session_revoked(e, smart_account, context_rule.id);
+    emit_session_uninstalled(e, smart_account, context_rule.id);
 }
 
 /// Revokes a session by setting its bit in the smart account's revocation
@@ -491,5 +498,5 @@ pub fn revoke_session(e: &Env, session_id: u32, smart_account: &Address) {
     e.storage().persistent().set(&bitmap_key, &(word | mask));
     e.storage().persistent().extend_ttl(&bitmap_key, SESSION_TTL_THRESHOLD, SESSION_EXTEND_AMOUNT);
 
-    SessionRevoked { smart_account: smart_account.clone(), session_id }.publish(e);
+    emit_session_revoked(e, smart_account, session_id);
 }

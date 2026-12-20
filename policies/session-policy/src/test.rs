@@ -4,7 +4,7 @@ use soroban_sdk::{
     auth::{Context, ContractContext, ContractExecutable, CreateContractHostFnContext},
     contract, symbol_short,
     testutils::{Address as _, Events, Ledger as _},
-    vec, Address, BytesN, Env, String, Vec,
+    vec, Address, BytesN, Env, Map, String, TryFromVal, Val, Vec,
 };
 use stellar_accounts::smart_account::{ContextRule, ContextRuleType, Signer};
 
@@ -640,7 +640,173 @@ fn revoke_session_requires_smart_account_auth() {
     });
 }
 
-// ################## STORAGE TTL / EXPIRY THRESHOLD TESTS (#186, #187) ##################
+// ################## EVENT INDEXING SCHEMA TESTS ##################
+//
+// These tests pin the wire shape of every session-policy event to
+// `docs/EVENT_INDEXING_SCHEMA.json`: the snake_case event-name Symbol in
+// topic 0, the smart account Address in topic 1, and exactly the documented
+// payload fields in the event data map.
+
+fn policy_events(e: &Env, policy: &Address) -> Vec<soroban_sdk::testutils::ContractEvent> {
+    e.events().all().filter_by_contract(policy).events()
+}
+
+/// Asserts the latest event published by the policy contract matches the
+/// indexing schema entry for `event_name`, carrying `smart_account` as its
+/// only indexed topic and exactly `expected_fields` as its payload map.
+/// `expected_event_count` pins how many session-policy events the flow under
+/// test published in total, so dropped or duplicated publications fail here.
+fn assert_event_matches_indexing_schema(
+    e: &Env,
+    policy: &Address,
+    expected_event_count: u32,
+    event_name: &str,
+    smart_account: &Address,
+    expected_fields: &Vec<(Symbol, Val)>,
+) {
+    let events = policy_events(e, policy);
+    assert_eq!(events.len(), expected_event_count);
+    let latest = events
+        .get(events.len().saturating_sub(1))
+        .unwrap_or_else(|| panic!("expected at least one session-policy event"));
+
+    assert_eq!(latest.topics.len(), 2, "expected event_name and smart_account topics");
+    assert_eq!(
+        latest.topics.get(0).unwrap_or_else(|| panic!("missing event_name topic")),
+        Symbol::new(e, event_name).into_val(e)
+    );
+    assert_eq!(
+        latest.topics.get(1).unwrap_or_else(|| panic!("missing smart_account topic")),
+        smart_account.into_val(e)
+    );
+
+    let data = Map::<Symbol, Val>::try_from_val(e, &latest.data)
+        .unwrap_or_else(|_| panic!("event data must decode as a field map"));
+    assert_eq!(data.len(), expected_fields.len() as u32);
+    for (field, expected) in expected_fields.iter() {
+        let actual = data
+            .get(field.clone())
+            .unwrap_or_else(|| panic!("payload map must contain {}", event_name));
+        assert_eq!(actual, expected.clone());
+    }
+}
+
+#[test]
+fn session_installed_event_matches_indexing_schema() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_context_rule(&e);
+
+    e.mock_all_auths();
+
+    e.as_contract(&address, || {
+        let params = SessionAccountParams {
+            allowed_fns: vec![&e, symbol_short!("set"), symbol_short!("get")],
+        };
+        install(&e, &params, &context_rule, &smart_account);
+    });
+
+    assert_eq!(policy_events(&e, &address).len(), 0);
+    assert_event_matches_indexing_schema(
+        &e,
+        &address,
+        1,
+        "session_installed",
+        &smart_account,
+        &vec![
+            &e,
+            (Symbol::new(&e, "context_rule_id"), context_rule.id.into_val(&e)),
+            (
+                Symbol::new(&e, "allowed_fns"),
+                vec![&e, symbol_short!("set"), symbol_short!("get")].into_val(&e),
+            ),
+        ],
+    );
+}
+
+#[test]
+fn session_enforced_event_matches_indexing_schema() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_context_rule(&e);
+
+    e.mock_all_auths();
+
+    install_session(&e, &address, &smart_account, &context_rule);
+
+    e.as_contract(&address, || {
+        let context = create_contract_context(&e, symbol_short!("set"));
+        enforce(&e, &context, &context_rule.signers, &context_rule, &smart_account);
+    });
+
+    assert_eq!(policy_events(&e, &address).len(), 0);
+    assert_event_matches_indexing_schema(
+        &e,
+        &address,
+        2,
+        "session_enforced",
+        &smart_account,
+        &vec![
+            &e,
+            (Symbol::new(&e, "context_rule_id"), context_rule.id.into_val(&e)),
+            (Symbol::new(&e, "fn_name"), symbol_short!("set").into_val(&e)),
+        ],
+    );
+}
+
+#[test]
+fn session_uninstalled_event_matches_indexing_schema() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_context_rule(&e);
+
+    e.mock_all_auths();
+
+    install_session(&e, &address, &smart_account, &context_rule);
+
+    e.as_contract(&address, || {
+        uninstall(&e, &context_rule, &smart_account);
+    });
+
+    assert_eq!(policy_events(&e, &address).len(), 0);
+    assert_event_matches_indexing_schema(
+        &e,
+        &address,
+        2,
+        "session_uninstalled",
+        &smart_account,
+        &vec![&e, (Symbol::new(&e, "context_rule_id"), context_rule.id.into_val(&e))],
+    );
+}
+
+#[test]
+fn session_revoked_event_matches_indexing_schema() {
+    let e = Env::default();
+    let address = e.register(MockContract, ());
+    let smart_account = Address::generate(&e);
+    let context_rule = create_context_rule(&e);
+
+    e.mock_all_auths();
+
+    install_session(&e, &address, &smart_account, &context_rule);
+    revoke_id(&e, &address, &smart_account, context_rule.id);
+
+    assert_eq!(policy_events(&e, &address).len(), 0);
+    assert_event_matches_indexing_schema(
+        &e,
+        &address,
+        2,
+        "session_revoked",
+        &smart_account,
+        &vec![&e, (Symbol::new(&e, "session_id"), context_rule.id.into_val(&e))],
+    );
+}
+
+// ################## STORAGE TTL / EXPIRY THRESHOLD TESTS (#186, #187)
+// ##################
 
 /// SESSION_EXTEND_AMOUNT = 30 * 17280 = 518400 ledgers
 /// SESSION_TTL_THRESHOLD = SESSION_EXTEND_AMOUNT - 17280 = 501120 ledgers
@@ -766,15 +932,14 @@ fn test_gas_calibration_and_resource_bounds_v22() {
     e.mock_all_auths();
 
     e.as_contract(&address, || {
-        let params = SessionAccountParams {
-            allowed_fns: vec![&e, symbol_short!("transfer")],
-        };
+        let params = SessionAccountParams { allowed_fns: vec![&e, symbol_short!("transfer")] };
         install(&e, &params, &context_rule, &smart_account);
     });
 
     let context = create_contract_context(&e, symbol_short!("transfer"));
 
-    // Reset budget before benchmarking session policy enforce under Host v22 parameters
+    // Reset budget before benchmarking session policy enforce under Host v22
+    // parameters
     e.cost_estimate().budget().reset_default();
 
     e.as_contract(&address, || {
